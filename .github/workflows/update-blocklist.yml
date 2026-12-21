@@ -1,1 +1,55 @@
-update-blocklist.yml
+name: Update blocklist
+on:
+  schedule:
+    - cron: "30 0 * * *"   # roz 6:00 AM IST
+  workflow_dispatch:        # "Run workflow" button
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build list
+        run: |
+          cat > /tmp/build.py <<'PY'
+          import urllib.request
+          H = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt"
+          S = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+          def get(url):
+              return urllib.request.urlopen(url, timeout=120).read().decode().splitlines()
+          def norm(d):
+              return d.strip().lower().rstrip(".")
+          h = {norm(l) for l in get(H) if l.strip() and not l.startswith("#")}
+          s = set()
+          for line in get(S):
+              p = line.split("#")[0].split()
+              if len(p) >= 2 and p[0] == "0.0.0.0":
+                  s.update(norm(d) for d in p[1:] if d != "0.0.0.0")
+          # adhuri download se list kharab na ho
+          assert len(h) > 50000 and len(s) > 20000, "download incomplete"
+          r = sorted(s - h)
+          with open("stevenblack_minus_hagezi.txt", "w") as f:
+              f.writelines(f"0.0.0.0 {d}\n" for d in r)
+          with open("/tmp/msg", "w") as f:
+              f.write(f"Blocklist OK: {len(r)} domains ({len(s & h)} hataye)")
+          PY
+          python3 /tmp/build.py
+      - name: Save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stevenblack_minus_hagezi.txt
+          if git diff --cached --quiet; then
+            echo " - koi badlav nahi" >> /tmp/msg
+          else
+            git commit -m "Daily update"
+            git push
+          fi
+      - name: Notify
+        run: curl -fsS -d "$(cat /tmp/msg)" "https://ntfy.sh/$NTFY_TOPIC"
+      - name: Notify failure
+        if: failure()
+        run: curl -fsS -d "Blocklist update FAIL hua" "https://ntfy.sh/$NTFY_TOPIC"
