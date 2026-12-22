@@ -12,38 +12,56 @@ jobs:
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
     steps:
       - uses: actions/checkout@v5
-      - name: Build list
+      - name: Build lists
         run: |
           cat > /tmp/build.py <<'PY'
           import urllib.request
-          H = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt"
-          S = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+          RAW = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"
+          PRO = RAW + "pro-onlydomains.txt"
+          STEVEN = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+          NATIVE = {
+              "samsung": RAW + "native.samsung-onlydomains.txt",
+              "winoffice": RAW + "native.winoffice-onlydomains.txt",
+          }
           def get(url):
               return urllib.request.urlopen(url, timeout=120).read().decode().splitlines()
           def norm(d):
               return d.strip().lower().rstrip(".")
-          h = {norm(l) for l in get(H) if l.strip() and not l.startswith("#")}
+          def plain(url):
+              return {norm(l) for l in get(url) if l.strip() and not l.startswith("#")}
+          pro = plain(PRO)
+          assert len(pro) > 50000, "HaGeZi Pro download incomplete"
+          msg = []
+          # StevenBlack (hosts format)
           s = set()
-          for line in get(S):
+          for line in get(STEVEN):
               p = line.split("#")[0].split()
               if len(p) >= 2 and p[0] == "0.0.0.0":
                   s.update(norm(d) for d in p[1:] if d != "0.0.0.0")
-          # adhuri download se list kharab na ho
-          assert len(h) > 50000 and len(s) > 20000, "download incomplete"
-          r = sorted(s - h)
+          assert len(s) > 20000, "StevenBlack download incomplete"
+          r = sorted(s - pro)
           with open("stevenblack_minus_hagezi.txt", "w") as f:
               f.writelines(f"0.0.0.0 {d}\n" for d in r)
+          msg.append(f"StevenBlack: {len(r)} domains ({len(s & pro)} hataye)")
+          # HaGeZi native lists (plain format)
+          for name, url in NATIVE.items():
+              n = plain(url)
+              assert len(n) > 50, name + " download incomplete"
+              r = sorted(n - pro)
+              with open(name + "_minus_hagezi.txt", "w") as f:
+                  f.writelines(d + "\n" for d in r)
+              msg.append(f"{name}: {len(r)} domains ({len(n & pro)} hataye)")
           with open("/tmp/msg", "w") as f:
-              f.write(f"Blocklist OK: {len(r)} domains ({len(s & h)} hataye)")
+              f.write("Blocklists OK\n" + "\n".join(msg))
           PY
           python3 /tmp/build.py
       - name: Save
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add stevenblack_minus_hagezi.txt
+          git add *_minus_hagezi.txt
           if git diff --cached --quiet; then
-            echo " - koi badlav nahi" >> /tmp/msg
+            echo "Koi badlav nahi" >> /tmp/msg
           else
             git commit -m "Daily update"
             git push
