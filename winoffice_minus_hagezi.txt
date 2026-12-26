@@ -38,12 +38,10 @@ location.live.net
 location.microsoft.com
 measure.office.net
 measure.office.net.edgesuite.net
-measure.office.net.intern.schreinereistumpf.de
 nexus.officeapps.live.com
 nexusrules.live.com
 nexusrules.officeapps.live.com
 o.xbox.com
-o365diagtelemetry.trafficmanager.net
 rad.microsoft.com
 raka.bing.com
 self-events-data.trafficmanager.net
